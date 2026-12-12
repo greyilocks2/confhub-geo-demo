@@ -1,0 +1,24 @@
+Lyme Park field trial map credits
+
+Map data © OpenStreetMap contributors, Open Database License 1.0:
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+
+maps/lyme.geojson is the corresponding derived database, distributed under
+the ODbL. It contains selected buildings, roads, paths, waterways and landcover
+from one OpenStreetMap API map extract, bbox -2.070,53.327,-2.030,53.352,
+retrieved 2026-12-12 UTC. It is intentionally incomplete. The two raster
+images were rendered locally from that database. Label and drawing omissions
+do not indicate access, safety or rights of way.
+
+Source: https://api.openstreetmap.org/api/0.6/map?bbox=-2.070,53.327,-2.030,53.352
+The geographical view and both raster sheets can be cached and used offline
+under the applicable data licence.
+No public map tiles are used. OSM's standard public tile service prohibits
+offline downloading: https://operations.osmfoundation.org/policies/tiles/
+
+Leaflet 1.9.4 and the images in vendor/images/: BSD-2-Clause.
+See vendor/Leaflet-LICENSE.txt.
+Downloaded from https://registry.npmjs.org/leaflet/-/leaflet-1.9.4.tgz
+
+The Home Screen icons at the site root were drawn for this trial with Pillow.

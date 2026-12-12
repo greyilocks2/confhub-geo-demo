@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#244633">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'">
+  <title>Lyme Park · GPS field trial</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="vendor/leaflet.css">
+  <link rel="stylesheet" href="field.css">
+  <script defer src="vendor/leaflet.js"></script>
+  <script type="module" src="field.js"></script>
+</head>
+<body>
+  <a class="skip" href="#gps">Skip to GPS controls</a>
+  <header><div class="shell"><p class="kicker">CHESHIRE · FIELD EXPERIMENT</p><h1>Lyme Park</h1><p>Compare your GPS fix with three offline maps.</p></div></header>
+  <main class="shell">
+    <section class="card diagnostics" id="gps" aria-labelledby="gps-title">
+      <div class="section-head"><h2 id="gps-title">GPS diagnostics</h2><p class="badge" id="gps-status" role="status">GPS stopped</p></div>
+      <div class="actions">
+        <button id="start" class="primary">Start GPS</button><button id="stop" disabled>Stop GPS</button>
+        <label class="check"><input id="follow" type="checkbox" checked> Follow my position</label>
+        <label class="check"><input id="record" type="checkbox"> Record samples</label>
+      </div>
+      <dl class="readings">
+        <div><dt>Latitude</dt><dd id="lat">—</dd></div><div><dt>Longitude</dt><dd id="lon">—</dd></div>
+        <div><dt>Reported accuracy</dt><dd id="accuracy">—</dd></div><div><dt>Reading age</dt><dd id="age">—</dd></div>
+      </dl>
+      <p id="gps-note">GPS starts only when you ask. Readings stay in this browser.</p>
+    </section>
+
+    <section class="card mapping" aria-labelledby="map-title">
+      <div class="section-head map-head">
+        <h2 id="map-title">Map</h2>
+        <label>Map view
+          <select id="mode">
+            <option value="geo">Geographical map</option>
+            <option value="overview">Estate image · north up</option>
+            <option value="detail">Hall and gardens image · rotated</option>
+          </select>
+        </label>
+        <button id="fit">Fit map area</button>
+      </div>
+      <p id="map-note">Selected OpenStreetMap features. Follow on-site signage.</p>
+      <div id="map" role="region" aria-label="Interactive map of Lyme Park"></div>
+    </section>
+
+    <details class="card" id="calibration">
+      <summary>Image calibration and validation</summary>
+      <p id="calibration-help">Choose an image map first. Use two well-separated features for calibration, then a third feature as an independent check. Tap “Pick on map” to fill image pixels, and enter known coordinates or capture a fresh GPS fix at that feature.</p>
+      <form id="calibration-form" hidden>
+        <div id="control-fields"></div>
+        <div class="actions"><button type="submit" class="primary">Apply and validate</button><button type="button" id="reset-calibration">Restore bundled points</button></div>
+      </form>
+      <p id="calibration-result" role="status"></p>
+    </details>
+
+    <div class="lower-grid">
+      <section class="card" aria-labelledby="records-title">
+        <h2 id="records-title">Field notes and samples</h2>
+        <form id="landmark">
+          <label>Landmark name <input id="landmark-name" required maxlength="80" placeholder="e.g. Hall entrance"></label>
+          <div class="coordinate-fields">
+            <label>Latitude <input id="landmark-lat" required type="number" inputmode="decimal" step="any" min="-90" max="90"></label>
+            <label>Longitude <input id="landmark-lon" required type="number" inputmode="decimal" step="any" min="-180" max="180"></label>
+          </div>
+          <div class="actions"><button type="button" id="landmark-fix">Use latest fix</button><button>Save landmark</button></div>
+        </form>
+        <p id="record-info"></p>
+        <div class="actions"><button id="export" class="primary">Export CSV</button><button id="clear-records">Clear local records</button></div>
+        <p id="record-status" role="status"></p>
+      </section>
+      <section class="card" aria-labelledby="offline-title">
+        <h2 id="offline-title">Before you leave</h2>
+        <button id="offline">Check offline readiness</button>
+        <p id="offline-status" role="status">Run the check while online.</p>
+        <p>When ready, turn on Airplane Mode and reopen this same address. Switch through all three maps. Then test GPS outdoors with your usual location permissions.</p>
+      </section>
+    </div>
+  </main>
+  <footer class="shell">Trial maps · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> · <a href="map-credits.txt">Data and credits</a></footer>
+</body>
+</html>

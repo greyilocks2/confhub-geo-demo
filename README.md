@@ -2,16 +2,18 @@
 
 A static experiment for Lyme Park, Cheshire. It uses a local Leaflet bundle, a small geographical vector map and two independently calibrated image sheets. Use the paths and access information posted on site.
 
+The owner accepted App v5. The header shows the app version and **Position and replay diagnostics** shows the cache release. Load a local GPX file to reveal the seekable timeline, transport, speed and elapsed time directly below the map. Playback continues when you switch maps. Real-device outdoor GPS and offline restart checks are outstanding. [Open the public trial](https://greyilocks2.github.io/confhub-geo-demo/)
+
 ## First setup on the phone
 
 1. Open the GitHub Pages **HTTPS** URL in your normal phone browser while online. For a Home Screen trial on iOS, add it from Safari and then open that installed app while still online.
-2. Tap **Check offline readiness**. Wait for the complete file count. If installation is still in progress, reload online and check again.
-3. Turn on Airplane Mode and disable any Wi-Fi that remains enabled. Close and reopen the same app or URL. Switch through **Geographical map**, **Estate image** and **Hall and gardens image**. Run the readiness check again. This is a test of the exact browser or Home Screen app you will use in the field.
-4. Outdoors, tap **Start GPS** and grant location access. Enable **Record samples** separately when ready. Compare the marker and circle across the maps. Try with **Follow my position** on and off. Use **Stop GPS** at the end, export CSV to a private location and verify the exported file before clearing the local records.
+2. Open **Offline readiness** and tap **Check offline readiness**. Wait for the complete file count. If an update is waiting, close all trial tabs and installed windows, then open the trial online and check again.
+3. Turn on Airplane Mode and disable any Wi-Fi that remains enabled. Close and reopen the same app or URL. Switch through **Lyme Park geographical map**, **Estate overview** and **Hall and gardens · rotated** and repeat the readiness check. This tests the exact browser or Home Screen app you will use in the field.
+4. Outdoors, open **Live GPS and recording** and tap **GPS acquisition** to grant location access. Enable **Record Track** separately when ready. Compare the marker and circle across the maps with **Follow Me** on and off. Switch off GPS acquisition and recording at the end. Under **Field notes and saved samples**, export a CSV to a private location and verify it before deleting local records.
 
-GPS availability and accuracy depend on the phone and permissions. Keep the page visible during sample collection. The app marks readings older than 15 seconds as stale and reported accuracy over 25 metres as low. These are trial thresholds, and the accuracy circle shows the browser’s estimate. Airplane Mode or the loss of assisted positioning may delay a fix. Browser storage can be cleared or evicted. The cache check and an actual offline restart test both matter. [Geolocation requirements](https://developer.mozilla.org/en-US/docs/Web/API/Geolocation/watchPosition) · [Storage limits and eviction](https://developer.mozilla.org/en-US/docs/Web/API/Storage_API/Storage_quotas_and_eviction_criteria)
+GPS availability and accuracy depend on the phone and permissions. Keep the page visible during sample collection. The app marks readings older than 15 seconds as stale, and the accuracy circle shows the browser’s estimate. Airplane Mode or the loss of assisted positioning may delay a fix. Browser storage can be cleared or evicted. [Geolocation requirements](https://developer.mozilla.org/en-US/docs/Web/API/Geolocation/watchPosition) · [Storage limits and eviction](https://developer.mozilla.org/en-US/docs/Web/API/Storage_API/Storage_quotas_and_eviction_criteria)
 
-For calibration, open an image map and its calibration panel. Use **Pick on map** for the intrinsic X/Y of two features separated by a long baseline. Enter known WGS84 coordinates or use fresh GPS fixes taken at the features. Use a separate landmark for validation. Apply and compare the residual in metres. Repeat for each sheet. The bundled point triples are generated reference coordinates that test registration, including rotation. They are strongest as software checks. Accuracy in the field needs an independently measured third point. Calibration edits last until the page is closed or reloaded.
+For calibration, open an image map and **Image calibration and validation**. Use **Pick on map** for the intrinsic X/Y of two well-separated features. Enter known WGS84 coordinates or use fresh GPS fixes taken at the features. Use a separately measured landmark to check the residual in metres. Bundled reference points test registration and rotation. Saved edits persist in browser storage per sheet and artwork revision.
 
 All captured GPS records stay in the browser’s local storage when available. Recording is opt-in and uses fresh samples no more often than every three seconds, up to 5,000 combined records. The CSV contains UTC times and coordinates. Treat exports as private. The app sends no GPS readings, landmark names, calibration inputs or tracks to the site. GitHub serves public static files.
 
@@ -27,9 +29,9 @@ Open `http://localhost:8091/` on that computer. Use HTTPS on the phone. A plain 
 
 ## GitHub Pages deployment
 
-Create a **new public demonstration repository** and initialise it separately. The publishable files are the static files at the root of this directory plus `maps/` and `vendor/`. Include the hidden `.nojekyll` file. Start the demonstration repository from a clean directory and copy only that allowlist. Leave the entire ConfHub Git repository, its history and remotes, local configuration, GPS CSVs and installation data out of the public repository.
+This standalone repository serves the public trial from the root of its `main` branch. Publish only the runtime files, including `.nojekyll`, the catalogue and referenced artwork, credits and Leaflet assets. Keep development tools, source repository history, local configuration, field recordings and installation data out of the public repository.
 
-In the new repository’s **Settings → Pages**, select **Deploy from a branch**, then **main** and **/ (root)**. Enable **Enforce HTTPS** and open the URL GitHub reports. For an updated release, change the cache version in `sw.js` and repeat the offline test on the phone. [Publishing source](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site) · [HTTPS](https://docs.github.com/en/pages/getting-started-with-github-pages/securing-your-github-pages-site-with-https)
+For a new release, update the displayed app version and the cache version in `sw.js`, then repeat the offline test. [Publishing source](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site) · [HTTPS](https://docs.github.com/en/pages/getting-started-with-github-pages/securing-your-github-pages-site-with-https)
 
 ## Maps and licences
 

@@ -3,12 +3,13 @@
 body { margin: 0; }
 [hidden] { display: none !important; }
 .shell { width: min(100% - 24px, 980px); margin-inline: auto; }
-header { background: #244633; color: #fff; padding: 21px 0; }
+header { background: #244633; color: #fff; padding: 12px 0; }
 header p, h1, h2 { margin: 0; }
-h1 { font: 600 clamp(2rem,6vw,3rem)/1.1 Georgia,serif; margin-bottom: 6px; }
+.page-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+h1 { font: 600 clamp(1.45rem,4vw,2.1rem)/1.1 Georgia,serif; }
+.app-release { white-space: nowrap; border: 1px solid #a4b9ab; border-radius: 6px; padding: 4px 9px; }
 h2 { font-size: 1.18rem; }
 p { margin: .55em 0; overflow-wrap: anywhere; }
-.kicker { font-size: .75rem; letter-spacing: .15em; color: #e2eacb; margin-bottom: 4px; }
 .card { margin-block: 12px; padding: 13px; border: 1px solid #cbd5c5; border-radius: 12px; background: #fffefa; }
 .section-head, .actions, .check { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .section-head { justify-content: space-between; }
@@ -26,13 +27,20 @@ button.primary { background: #244633; color: white; }
 dt { font-size: .78rem; }
 dd { margin: 0; font-variant-numeric: tabular-nums; font-weight: 650; }
 .badge { border-radius: 6px; padding: 3px 9px; background: #e5ecdf; font-weight: 650; }
-.badge[data-tone=warn] { background: #fbe7ba; color: #54380a; }
-.badge[data-tone=bad] { background: #f8dfd9; color: #672121; }
-.map-head label { margin-left: auto; }
-#map { height: clamp(335px,55vh,565px); background: #e9eadc; border: 1px solid #cbd5c5; border-radius: 7px; }
+.mapping { --map-height: clamp(210px, calc(100dvh - 270px), 565px); }
+.map-head { justify-content: flex-start; }
+.map-head label:first-of-type { margin-left: auto; }
+.map-status { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; font-size: .88rem; }
+.map-status p { margin: 3px 0; }
+#map { height: var(--map-height); background: #e9eadc; border: 1px solid #cbd5c5; border-radius: 7px; }
 .sheet-art { position: absolute; transform-origin: 0 0; pointer-events: none; }
-.lower-grid { display: grid; grid-template-columns: 1.25fr 1fr; gap: 12px; }
-.lower-grid .card { margin-top: 0; }
+.replay-timeline { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 8px; align-items: center; margin-top: 6px; }
+.replay-timeline p { margin: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.elapsed-label { font-size: .82rem; }
+.replay-actions { margin-top: 4px; }
+.replay-actions label { white-space: nowrap; }
+#replay-file { margin-top: 8px; }
+#replay-status:empty { margin: 0; }
 .coordinate-fields, .pixel-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px; }
 form label { display: block; margin-top: 8px; font-size: .86rem; }
 form input { display: block; width: 100%; }
@@ -44,7 +52,24 @@ footer a { color: #264c34; }
 .skip:focus { top: 5px; }
 @media (max-width: 600px) {
   .readings { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .lower-grid { grid-template-columns: 1fr; }
-  .map-head label { margin-left: 0; }
-  .map-head select { display: block; max-width: 100%; }
+  .mapping { --map-height: clamp(180px, calc(100dvh - 450px), 420px); }
+  .map-head { display: grid; grid-template-columns: auto minmax(0,1fr); }
+  .map-head label:first-of-type { display: flex; align-items: center; gap: 6px; margin-left: 0; }
+  .map-head select { min-width: 0; }
+  .map-head .check { justify-self: end; }
+  .replay-timeline { grid-template-columns: 1fr auto; column-gap: 6px; row-gap: 0; }
+  #track-bar { grid-row: 2; grid-column: 1 / -1; }
+  .replay-actions { gap: 5px; font-size: .9rem; }
+  .replay-actions button, .replay-actions select { padding-inline: 7px; }
 }
+#unplaced-map { display: block; max-width: 100%; max-height: var(--map-height); height: auto; }
+#track-bar { display: block; width: 100%; margin-inline: 0; accent-color: #244633; }
+#map-diagnostics dd { overflow-wrap: anywhere; }
+#gpx-file { display: block; max-width: 100%; }
+#track-time { overflow-wrap: anywhere; }
+button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px white; }
+.records-delete { border-color: #caa69d; }
+dialog { width: min(90vw, 34rem); padding: 18px; border: 1px solid #839281; border-radius: 10px; }
+dialog::backdrop { background: #20312799; }
+button.danger { background: #852f23; color: white; }
+#map-source a { color: #264c34; }

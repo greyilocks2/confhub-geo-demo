@@ -1,381 +1,340 @@
-import { centre, sheets } from "./maps/settings.js";
-import { calibrate, residual } from "./geometry.mjs";
+import "./catalog.js";
+import { calibrationPanel } from "./calibration-panel.mjs";
+import { fixAge, gpsTracker } from "./gps.mjs";
+import { mapView } from "./map-view.mjs";
+import { limit, openRecords, recordsCSV, recordsKey, tracker } from "./records.mjs";
+import { maxGPXBytes, parseGPX, replayPlayer } from "./replay.mjs";
 
 const $ = id => document.getElementById(id);
-const map = L.map("map", { zoomAnimation: false, maxZoom: 20 }).setView(centre, 15);
-map.attributionControl.addAttribution('<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>');
-L.control.scale({ imperial: false }).addTo(map);
-map.createPane("sheetPane").style.zIndex = 350;
-
-const colours = { park: "#c7dbaa", wood: "#a6c28c", water: "#82b8c6", building: "#a58c77",
-  road: "#8f7952", path: "#867047", stream: "#68a6b8" };
-const geography = L.geoJSON(null, {
-  style(feature) {
-    const kind = feature.properties.kind;
-    return { color: colours[kind], fillOpacity: .65, weight: kind === "road" ? 3 : 1.6,
-      dashArray: kind === "path" ? "4 4" : undefined, interactive: false };
-  },
-});
-const overviewBounds = L.latLngBounds([53.329, -2.072], [53.348, -2.037]);
-let mapLayer;
-let picking = null;
-let fitted = false;
-
-// Position the intrinsic pixel axes in Leaflet's projected layer space.
-const CalibratedImage = L.Layer.extend({
-  initialize(sheet, transform) {
-    this.sheet = sheet;
-    this.transform = transform;
-  },
-  onAdd() {
-    this.image = L.DomUtil.create("img", "sheet-art", this.getPane("sheetPane"));
-    this.image.src = `maps/${this.sheet.id}.webp`;
-    this.image.alt = "";
-    this.image.width = this.sheet.width;
-    this.image.height = this.sheet.height;
-    this.reset();
-  },
-  onRemove() { this.image.remove(); },
-  getEvents() { return { zoom: this.reset, viewreset: this.reset, moveend: this.reset }; },
-  reset() {
-    const projected = (x, y) => this._map.latLngToLayerPoint(this.transform.toGeo(x, y));
-    const origin = projected(0, 0);
-    const right = projected(this.sheet.width, 0).subtract(origin).divideBy(this.sheet.width);
-    const bottom = projected(0, this.sheet.height).subtract(origin).divideBy(this.sheet.height);
-    this.image.style.transform = `matrix(${right.x},${right.y},${bottom.x},${bottom.y},${origin.x},${origin.y})`;
-  },
-});
-
-const calibrations = new Map(sheets.map(sheet => [sheet.id, {
-  points: sheet.points,
-  transform: calibrate(...sheet.points),
-  bundled: true,
-}]));
-const activeSheet = () => sheets.find(sheet => sheet.id === $("mode").value);
-const activeCalibration = () => calibrations.get($("mode").value);
-
-function fitMap() {
-  const sheet = activeSheet();
-  const t = activeCalibration()?.transform;
-  const bounds = sheet ? L.latLngBounds([
-    t.toGeo(0, 0), t.toGeo(sheet.width, 0), t.toGeo(0, sheet.height), t.toGeo(sheet.width, sheet.height),
-  ]) : overviewBounds;
-  map.fitBounds(bounds, { padding: [12, 12], maxZoom: 19 });
+function show(id, text) {
+  if ($(id).textContent !== text) $(id).textContent = text;
 }
-
-const position = L.circleMarker(centre, { pane: "markerPane", radius: 7, weight: 3, color: "white",
-  fillColor: "#1461a0", fillOpacity: 1 }).bindTooltip("Latest GPS fix");
-const accuracyCircle = L.circle(centre, { color: "#236aa4", weight: 1, fillOpacity: .13, interactive: false });
-const landmarks = L.layerGroup().addTo(map);
-
-function showMap() {
-  picking = null;
-  if (mapLayer) map.removeLayer(mapLayer);
-  const sheet = activeSheet();
-  mapLayer = sheet ? new CalibratedImage(sheet, activeCalibration().transform) : geography;
-  mapLayer.addTo(map);
-  if (map.hasLayer(accuracyCircle)) accuracyCircle.bringToFront();
-  $("map-note").textContent = sheet ?
-    `${sheet.width} × ${sheet.height} px · bundled scale ${sheet.scale} m/px · see calibration results below.` :
-    "Selected OpenStreetMap features. Follow on-site signage.";
-  $("calibration-form").hidden = !sheet;
-  renderCalibration();
-  if (fitted) fitMap();
+const metres = accuracy => accuracy == null ? "Unknown" : `${accuracy.toFixed(1)} m`;
+function duration(milliseconds) {
+  const seconds = Math.floor(milliseconds / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
-
-const fields = ["x", "y", "lat", "lon"];
-for (const [index, title] of ["Control A", "Control B", "Independent validation point"].entries()) {
-  const fieldset = document.createElement("fieldset");
-  fieldset.innerHTML = `<legend>${title}</legend>
-    <div class="pixel-fields">
-      <label>Image X (px)<input required min="0" step="any" type="number" inputmode="decimal" id="point-${index}-x"></label>
-      <label>Image Y (px)<input required min="0" step="any" type="number" inputmode="decimal" id="point-${index}-y"></label>
-      <label>Latitude<input required min="-85" max="85" step="any" type="number" inputmode="decimal" id="point-${index}-lat"></label>
-      <label>Longitude<input required min="-180" max="180" step="any" type="number" inputmode="decimal" id="point-${index}-lon"></label>
-    </div><div class="actions"><button type="button">Pick on map</button><button type="button">Use fresh fix</button></div>`;
-  const [pick, useFix] = fieldset.querySelectorAll("button");
-  pick.addEventListener("click", () => {
-    picking = index;
-    $("map-note").textContent = `Tap the image at ${title.toLowerCase()}.`;
-    $("map").scrollIntoView({ block: "center" });
-  });
-  useFix.addEventListener("click", () => {
-    if (!latest || readingAge() > 15 || latest.accuracy > 25 || problem) {
-      $("calibration-result").textContent = "A fresh fix with reported accuracy of 25 m or better is required. You can also enter surveyed coordinates.";
-      return;
-    }
-    $(`point-${index}-lat`).value = latest.lat.toFixed(7);
-    $(`point-${index}-lon`).value = latest.lon.toFixed(7);
-    $("calibration-result").textContent = `Copied the fix for ${title.toLowerCase()} (reported accuracy ${latest.accuracy.toFixed(0)} m).`;
-  });
-  $("control-fields").append(fieldset);
-}
-
-function renderCalibration() {
-  const state = activeCalibration();
-  if (!state) {
-    $("calibration-result").textContent = "";
-    return;
-  }
-  state.points.forEach((point, index) => {
-    for (const field of fields) $(`point-${index}-${field}`).value = point[field];
-    $(`point-${index}-x`).max = activeSheet().width;
-    $(`point-${index}-y`).max = activeSheet().height;
-  });
-  const error = residual(state.transform, state.points[2]);
-  const summary = state.bundled ? "Bundled check uses generated reference coordinates." :
-    error > 15 ? "Residual exceeds the 15 m trial threshold." : "Residual is within the 15 m trial threshold.";
-  $("calibration-result").textContent = `Scale ${state.transform.scale.toFixed(3)} m/px · orientation ${state.transform.angle.toFixed(1)}° · validation residual ${error.toFixed(1)} m. ${summary}`;
-}
-
-map.on("click", event => {
-  if (picking === null) return;
-  const [x, y] = activeCalibration().transform.toPixel(event.latlng.lat, event.latlng.lng);
-  const {width, height} = activeSheet();
-  if (x < 0 || y < 0 || x > width || y > height) {
-    $("map-note").textContent = "That tap is outside the image. Choose a point on the sheet.";
-    return;
-  }
-  $(`point-${picking}-x`).value = x.toFixed(2);
-  $(`point-${picking}-y`).value = y.toFixed(2);
-  const field = $(`point-${picking}-lat`);
-  picking = null;
-  $("map-note").textContent = "Image position captured. Enter coordinates in the calibration panel.";
-  field.focus();
+const mapNotice = text => show("map-note", text);
+const view = mapView(L, $("map"), $("unplaced-map"), mapNotice,
+  () => { $("follow").checked = false; }, renderMarkerStatus);
+let activeMap;
+let calibration;
+let shownPoint;
+let landmarkFix = null;
+const store = openRecords({
+  getItem: key => localStorage.getItem(key),
+  setItem: (key, value) => localStorage.setItem(key, value),
+  removeItem: key => localStorage.removeItem(key),
 });
-
-$("calibration-form").addEventListener("submit", event => {
-  event.preventDefault();
-  const points = [0, 1, 2].map(i => Object.fromEntries(fields.map(f => [f, $(`point-${i}-${f}`).valueAsNumber])));
-  try {
-    if (points.slice(0, 2).some(p => Math.hypot(p.x - points[2].x, p.y - points[2].y) < 10)) {
-      throw new Error("Choose a validation point separate from both calibration controls.");
-    }
-    calibrations.set(activeSheet().id, { points, transform: calibrate(...points), bundled: false });
-    showMap();
-    displayFix();
-  } catch (error) {
-    $("calibration-result").textContent = error.message;
-  }
-});
-$("reset-calibration").addEventListener("click", () => {
-  const sheet = activeSheet();
-  calibrations.set(sheet.id, { points: sheet.points, transform: calibrate(...sheet.points), bundled: true });
+const recording = tracker(record => store.append(record));
+const gps = gpsTracker(isSecureContext ? navigator.geolocation : null, renderGPS, onFix);
+const replay = replayPlayer(renderReplay);
+const panel = calibrationPanel(view, () => gps.fresh(), state => {
+  calibration = state;
   showMap();
-});
+}, mapNotice);
 
-$("mode").addEventListener("change", () => { showMap(); displayFix(); });
-$("fit").addEventListener("click", () => {
-  $("follow").checked = false;
-  fitMap();
-});
-map.on("dragstart", () => { $("follow").checked = false; });
-showMap();
-fitMap();
-fitted = true;
-fetch("./maps/lyme.geojson").then(response => {
-  if (!response.ok) throw new Error("Map data unavailable");
-  return response.json();
-}).then(data => geography.addData(data)).catch(() => {
-  if (!activeSheet()) $("map-note").textContent = "Geographical data unavailable. Reopen online and check offline readiness.";
-});
-
-let watch = null;
-let latest = null;
-let problem = "";
-const readingAge = () => latest ? Math.max(0, (Date.now() - latest.timestamp) / 1000) : null;
-const quality = () => {
-  if (problem) return ["GPS unavailable", "bad"];
-  if (watch === null) return ["GPS stopped", ""];
-  if (!latest) return ["Waiting for GPS fix", "warn"];
-  if (readingAge() > 15) return ["Stale fix", "warn"];
-  if (latest.accuracy > 25) return ["Low accuracy", "warn"];
-  return ["Fresh fix", ""];
-};
-
-function displayFix() {
-  const [status, tone] = quality();
-  if ($("gps-status").textContent !== status) $("gps-status").textContent = status;
-  $("gps-status").dataset.tone = tone;
-  const sheet = activeSheet();
-  const [x, y] = latest && sheet ? activeCalibration().transform.toPixel(latest.lat, latest.lon) : [0, 0];
-  const outside = sheet && (x < 0 || y < 0 || x > sheet.width || y > sheet.height);
-  const notes = problem || (latest && watch === null ? "Showing the last fix. Tracking is stopped." :
-    "Trial thresholds are 15 s for age and 25 m for reported accuracy.");
-  $("gps-note").textContent = notes + (outside ? " Position is outside this image sheet." : "");
-  $("lat").textContent = latest ? latest.lat.toFixed(6) : "—";
-  $("lon").textContent = latest ? latest.lon.toFixed(6) : "—";
-  $("accuracy").textContent = latest ? `${latest.accuracy.toFixed(0)} m` : "—";
-  $("age").textContent = latest ? `${readingAge().toFixed(0)} s` : "—";
-  position.setStyle({ fillColor: tone ? "#b46313" : watch === null ? "#525955" : "#1461a0" });
+function renderGPS() {
+  const fix = gps.latest;
+  show("gps-status", gps.status());
+  $("gps-toggle").setAttribute("aria-pressed", String(gps.active));
+  show("lat", fix ? fix.lat.toFixed(6) : "—");
+  show("lon", fix ? fix.lon.toFixed(6) : "—");
+  show("accuracy", fix ? metres(fix.accuracy) : "—");
+  show("age", fix ? `${fixAge(fix).toFixed(0)} s` : "—");
+  renderRecording();
+  renderPosition();
 }
-
-const limit = 5000;
-const recordsKey = "lyme-geo-field-records-v1";
-let records = [];
-let storageAvailable = true;
-let lastSample = 0;
-try {
-  const saved = JSON.parse(localStorage.getItem(recordsKey) || "[]");
-  if (Array.isArray(saved)) records = saved;
-} catch {
-  storageAvailable = false;
-}
-
-function showRecords() {
-  $("record-info").textContent = `${records.length} of ${limit} records · ${storageAvailable ? "stored in this browser" : "in memory only, export before closing"}`;
-  $("export").disabled = $("clear-records").disabled = !records.length;
-}
-function saveRecords() {
-  try { localStorage.setItem(recordsKey, JSON.stringify(records)); }
-  catch { storageAvailable = false; }
-  showRecords();
-}
-function saveRecord(record) {
-  if (records.length >= limit) {
-    $("record").checked = false;
-    $("record-status").textContent = "Record limit reached. Export and clear before recording more.";
-    return;
-  }
-  records.push(record);
-  saveRecords();
-}
-
 function onFix(fix) {
-  if (watch === null) return;
-  problem = "";
-  const { latitude: lat, longitude: lon, accuracy } = fix.coords;
-  latest = { lat, lon, accuracy, timestamp: fix.timestamp };
-  position.setLatLng([lat, lon]).addTo(map);
-  accuracyCircle.setLatLng([lat, lon]).setRadius(accuracy).addTo(map);
-  if ($("follow").checked && readingAge() <= 15) map.panTo([lat, lon], { animate: false });
-  if ($("record").checked && readingAge() <= 15 && fix.timestamp - lastSample >= 3000) {
-    saveRecord({ kind: "sample", ...latest });
-    lastSample = fix.timestamp;
+  if (!gps.fresh()) return;
+  const stored = recording.sample(fix);
+  if (stored === false) {
+    $("record").checked = false;
+    show("record-status", "Record limit reached. Export your records before clearing space.");
   }
-  displayFix();
+  if (stored !== null) renderRecords(false);
+}
+function renderPosition(forceFollow = false) {
+  if (!activeMap) return;
+  const fix = replay.point ?? gps.latest;
+  const live = !replay.point;
+  const label = live ? "Live GPS" : "GPX replay";
+  const follow = $("follow").checked && (!live || Boolean(gps.fresh())) && (forceFollow || shownPoint !== fix);
+  const inside = view.position(fix, follow, label);
+  shownPoint = fix;
+  show("position-source", label);
+  show("coverage", !fix ? "No position" : inside === null ? "Coverage unknown until calibrated" :
+    inside ? "Inside current map" : "Outside current map");
+  show("diagnostic-position", fix ? `${fix.lat.toFixed(7)}, ${fix.lon.toFixed(7)}` : "—");
+  renderMarkerStatus();
+}
+function renderMarkerStatus() {
+  show("diagnostic-marker", view.markerStatus());
+}
+function showMap(forceFollow = false) {
+  const { source } = activeMap;
+  $("map").setAttribute("aria-label", activeMap.name);
+  const credit = $("map-source");
+  credit.textContent = source.attribution;
+  const links = [[source.url, "Licence and source"], [source.details, "Map credits"]];
+  for (const [url, label] of links) {
+    if (!url) continue;
+    let resolved;
+    try { resolved = new URL(url, location.href); } catch { continue; }
+    if (!["http:", "https:"].includes(resolved.protocol) ||
+        (resolved.origin !== location.origin && resolved.protocol !== "https:")) continue;
+    const link = document.createElement("a");
+    link.href = resolved.href;
+    link.textContent = label;
+    credit.append(" · ", link);
+  }
+  if (activeMap.kind === "image") {
+    mapNotice(`${activeMap.width} × ${activeMap.height} px · ${calibration.label}.`);
+  } else {
+    mapNotice("Local geographical data. Follow on-site signage.");
+  }
+  view.show(activeMap, calibration);
+  $("fit").disabled = activeMap.kind === "image" && !calibration.transform;
+  show("diagnostic-map", activeMap.id);
+  const bounds = view.coverageBounds?.map(value => value.toFixed(7)).join(", ");
+  show("diagnostic-bounds", bounds ? bounds + (activeMap.kind === "image" ? " (image envelope)" : "") :
+    "Unavailable until the image is calibrated");
+  renderPosition(forceFollow);
 }
 
-$("start").addEventListener("click", () => {
-  if (!isSecureContext || !navigator.geolocation) {
-    problem = "GPS requires HTTPS on a phone or localhost on the development computer.";
-    displayFix();
-    return;
+$("mode").addEventListener("change", () => {
+  activeMap = maps.find(map => map.id === $("mode").value);
+  calibration = panel.setSheet(activeMap);
+  showMap(true);
+});
+$("fit").addEventListener("click", () => { $("follow").checked = false; view.fit(); });
+$("follow").addEventListener("change", () => renderPosition(true));
+$("gps-toggle").addEventListener("click", () => gps.toggle());
+$("record").addEventListener("change", () => {
+  if ($("record").checked && store.items.length >= limit) {
+    $("record").checked = false;
+    show("record-status", "Record limit reached. Export your records before clearing space.");
   }
-  latest = null;
-  problem = "";
-  position.remove();
-  accuracyCircle.remove();
-  watch = navigator.geolocation.watchPosition(onFix, error => {
-    if (watch === null) return;
-    problem = [null, "Permission denied. Allow location in this browser's settings and try again.",
-      "Location unavailable. Try outside with a clear view of the sky.", "Location timed out. The browser is still waiting for a fix."][error.code] || "Location unavailable.";
-    if (error.code === 1) stopTracking();
-    displayFix();
-  }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
-  $("start").disabled = true;
-  $("stop").disabled = false;
-  displayFix();
+  recording.enabled = $("record").checked;
+  renderRecording();
 });
 
-function stopTracking() {
-  if (watch !== null) navigator.geolocation.clearWatch(watch);
-  watch = null;
-  $("start").disabled = false;
-  $("stop").disabled = true;
-  displayFix();
+function renderReplay() {
+  const point = replay.point;
+  $("replay-controls").hidden = !point;
+  $("replay-readings").hidden = !point;
+  if (point) {
+    show("play", replay.running ? "Pause" : "Play");
+    $("step").disabled = replay.index === replay.count - 1;
+    $("play").disabled = $("step").disabled && !replay.running;
+    const timestamp = point.timestamp == null ? "Unknown" : new Date(point.timestamp).toISOString();
+    show("track-time", timestamp);
+    show("track-accuracy", metres(point.accuracy));
+    const time = `${duration(replay.elapsed)} / ${duration(replay.total)}`;
+    show("track-progress", time);
+    show("track-sample", `${replay.index + 1} / ${replay.count}`);
+    const timeline = $("track-bar");
+    timeline.max = replay.total;
+    timeline.value = Math.round(replay.elapsed);
+    timeline.disabled = replay.total === 0;
+    timeline.setAttribute("aria-valuetext", `${time} elapsed; recorded sample time ${timestamp}`);
+    for (const id of ["track-start", "track-back", "track-forward", "track-end"]) {
+      $(id).disabled = timeline.disabled;
+    }
+  }
+  renderPosition();
 }
-$("stop").addEventListener("click", () => { problem = ""; stopTracking(); });
-$("follow").addEventListener("change", () => {
-  if ($("follow").checked && latest && readingAge() <= 15 && watch !== null && !problem) map.panTo([latest.lat, latest.lon]);
+let importAttempt = 0;
+$("gpx-file").addEventListener("change", async event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  const attempt = ++importAttempt;
+  event.target.value = "";
+  try {
+    if (file.size > maxGPXBytes) throw new Error("Choose a GPX file no larger than 8 MiB.");
+    const tracks = parseGPX(await file.text());
+    if (attempt !== importAttempt) return;
+    replay.load(tracks);
+    show("replay-status", `Loaded ${tracks.length} track points. Timing gaps with missing or out-of-order times use one-second steps.`);
+    const importPanel = $("replay-file");
+    const moveFocus = importPanel.contains(document.activeElement);
+    importPanel.open = false;
+    if (moveFocus) ($("play").disabled ? $("close-track") : $("play")).focus({ preventScroll: true });
+  } catch (error) {
+    if (attempt === importAttempt) show("replay-status", error.message);
+  }
 });
-setInterval(displayFix, 1000);
+$("play").addEventListener("click", () => replay.playPause());
+$("step").addEventListener("click", () => replay.step());
+$("track-bar").addEventListener("input", event => replay.seek(event.target.valueAsNumber));
+$("track-bar").addEventListener("keydown", event => {
+  const seconds = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[event.key];
+  if (!seconds) return;
+  event.preventDefault();
+  replay.jump(seconds * 1000);
+});
+$("track-start").addEventListener("click", () => replay.seek(0));
+$("track-back").addEventListener("click", () => replay.jump(-60000));
+$("track-forward").addEventListener("click", () => replay.jump(60000));
+$("track-end").addEventListener("click", () => replay.seek(replay.total));
+$("speed").addEventListener("change", () => { replay.speed = Number($("speed").value); });
+$("close-track").addEventListener("click", () => {
+  importAttempt++;
+  replay.load([]);
+  show("replay-status", "Track closed.");
+  $("replay-file").open = true;
+  $("gpx-file").focus();
+});
 
-function addLandmark(record) {
-  const pin = L.circleMarker([record.lat, record.lon], { radius: 5, color: "#643db1", fillOpacity: .7 });
-  const label = document.createElement("span");
-  label.textContent = record.name;
-  pin.bindTooltip(label);
-  landmarks.addLayer(pin);
+function renderRecording() {
+  const state = !recording.active ? "Off" : gps.fresh() ? "Recording live fixes" : "Armed · waiting for fresh GPS";
+  show("recording", state);
+  show("recording-indicator", state);
+  $("recording-indicator").hidden = !recording.active;
+  show("duration", duration(recording.duration()));
+}
+function renderRecords(refreshLandmarks = true) {
+  const items = store.items;
+  const samples = items.filter(record => record.kind === "sample").length;
+  show("samples", String(samples));
+  show("record-info", `${items.length} of ${limit} records · ${store.available ?
+    "stored in this browser" : "storage unavailable or unsaved changes · export before closing"}`);
+  for (const id of ["export", "export-legacy", "clear-records"]) $(id).disabled = !items.length;
+  if (refreshLandmarks) view.setLandmarks(items);
 }
 $("landmark-fix").addEventListener("click", () => {
-  if (!latest) {
-    $("record-status").textContent = "Start GPS or enter landmark coordinates manually.";
+  const fix = gps.fresh();
+  if (!fix) {
+    show("record-status", "Wait for a fresh live GPS fix or enter the coordinates manually.");
     return;
   }
-  $("landmark-lat").value = latest.lat.toFixed(7);
-  $("landmark-lon").value = latest.lon.toFixed(7);
-  $("record-status").textContent = `Copied the latest fix (${readingAge().toFixed(0)} s old, ${latest.accuracy.toFixed(0)} m accuracy). Check before saving.`;
+  $("landmark-lat").value = fix.lat.toFixed(7);
+  $("landmark-lon").value = fix.lon.toFixed(7);
+  landmarkFix = { ...fix, capturedAt: Date.now() };
+  show("record-status", `Copied live fix · accuracy ${metres(fix.accuracy)} · ${new Date(fix.timestamp).toISOString()}.`);
+});
+for (const id of ["landmark-lat", "landmark-lon"]) $(id).addEventListener("input", () => {
+  if (landmarkFix) show("record-status", "Coordinates edited. This landmark will be saved as a manual entry.");
+  landmarkFix = null;
 });
 $("landmark").addEventListener("submit", event => {
   event.preventDefault();
-  if (records.length >= limit) {
-    $("record-status").textContent = "Record limit reached. Export and clear first.";
-    return;
-  }
   const name = $("landmark-name").value.trim();
   if (!name) {
-    $("record-status").textContent = "Enter a landmark name.";
+    show("record-status", "Enter a landmark name.");
     $("landmark-name").focus();
     return;
   }
+  const timestamp = Date.now();
   const record = { kind: "landmark", name, lat: $("landmark-lat").valueAsNumber,
-    lon: $("landmark-lon").valueAsNumber, timestamp: Date.now() };
-  saveRecord(record);
-  addLandmark(record);
+    lon: $("landmark-lon").valueAsNumber, timestamp, captureTimestamp: landmarkFix?.capturedAt ?? timestamp,
+    fixTimestamp: landmarkFix?.timestamp, accuracy: landmarkFix?.accuracy };
+  if (!store.append(record)) {
+    show("record-status", "Record limit reached. Export and clear before adding a landmark.");
+    return;
+  }
+  renderRecords();
   event.target.reset();
-  $("record-status").textContent = "Landmark saved locally.";
+  landmarkFix = null;
+  show("record-status", store.available ? "Landmark saved locally." : "Landmark held in memory. Export before closing.");
 });
 
-$("export").addEventListener("click", () => {
-  const escapeName = name => '"' + (/^[=+@\-\s]/.test(name) ? "'" : "") + name.replaceAll('"', '""') + '"';
-  const rows = records.map(r => [r.kind, new Date(r.timestamp).toISOString(), r.lat, r.lon,
-    r.accuracy ?? "", escapeName(r.name ?? "")].join(","));
-  const url = URL.createObjectURL(new Blob(["type,time_utc,latitude,longitude,accuracy_m,name\r\n",
-    rows.join("\r\n"), "\r\n"], {type: "text/csv;charset=utf-8"}));
+function download(items, extended) {
+  const blob = new Blob([recordsCSV(items, extended)], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = "lyme-field-records.csv";
+  link.download = extended ? "confhub-field-records.csv" : "lyme-field-records.csv";
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
-});
-$("clear-records").addEventListener("click", () => {
-  if (!confirm("Clear all local GPS samples and landmarks? Export first to keep a copy.")) return;
-  records = [];
-  lastSample = 0;
-  landmarks.clearLayers();
-  saveRecords();
-  $("record-status").textContent = storageAvailable ? "Local records cleared." : "In-memory records cleared. Browser storage could not be updated.";
-});
-for (const record of records) if (record.kind === "landmark") addLandmark(record);
-showRecords();
-
-let installing;
-if ("serviceWorker" in navigator && isSecureContext) {
-  installing = navigator.serviceWorker.register("./sw.js").catch(() => null);
 }
-$("offline").addEventListener("click", async () => {
-  const status = $("offline-status");
-  status.textContent = "Checking all required files…";
-  const registration = await installing;
-  if (!registration) {
-    status.textContent = "Offline preparation unavailable. Open this experiment over HTTPS or localhost.";
-    return;
+$("export").addEventListener("click", () => download(store.items, true));
+$("export-legacy").addEventListener("click", () => download(store.items, false));
+const dialogue = $("delete-dialog");
+let deletion;
+$("clear-records").addEventListener("click", () => {
+  store.refresh();
+  deletion = store.items;
+  if (!deletion.length) return renderRecords();
+  const samples = deletion.filter(record => record.kind === "sample").length;
+  show("delete-summary", `Delete ${samples} GPS samples and ${deletion.length - samples} landmarks from this browser? Export a copy first if you need these records.`);
+  dialogue.showModal();
+});
+$("cancel-delete").addEventListener("click", () => dialogue.close());
+$("export-before-delete").addEventListener("click", () => download(deletion, true));
+$("confirm-delete").addEventListener("click", () => {
+  if (store.clear(deletion)) {
+    if (recording.active) recording.enabled = false;
+    $("record").checked = false;
+    show("delete-status", "Local field records deleted.");
+  } else {
+    show("delete-status", "Records could not be deleted. They may have changed while you reviewed them. Review again before retrying.");
   }
-  if (!navigator.serviceWorker.controller) {
-    status.textContent = "Offline preparation is installing. Wait a few seconds, reload online and check again.";
-    return;
+  dialogue.close();
+  renderRecords();
+  renderRecording();
+});
+window.addEventListener("storage", event => {
+  if (event.key === recordsKey || event.key === null) {
+    store.refresh();
+    renderRecords();
   }
+});
+
+let maps = [];
+try {
+  const response = await fetch("./maps/catalog.json");
+  if (!response.ok) throw new Error("The map catalogue could not be loaded.");
+  maps = globalThis.readFieldCatalog(await response.json());
+  for (const item of maps) $("mode").add(new Option(item.name, item.id));
+  $("mode").dispatchEvent(new Event("change"));
+} catch (error) {
+  mapNotice(error.message);
+}
+renderRecords();
+renderGPS();
+setInterval(renderGPS, 1000);
+
+const installing = "serviceWorker" in navigator && isSecureContext ?
+  navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" }).catch(() => null) : null;
+function renderCacheVersion() {
+  const controller = navigator.serviceWorker?.controller;
+  if (!controller) return show("diagnostic-cache", "No controlling service worker");
+  show("diagnostic-cache", "Checking…");
   const channel = new MessageChannel();
   const timeout = setTimeout(() => {
-    status.textContent = "The offline check did not respond. Reload online and retry.";
-  }, 4000);
-  channel.port1.onmessage = event => {
+    channel.port1.close();
+    if (navigator.serviceWorker.controller === controller) {
+      show("diagnostic-cache", "Controlling worker did not report a version");
+    }
+  }, 2000);
+  channel.port1.onmessage = ({data}) => {
     clearTimeout(timeout);
     channel.port1.close();
-    status.textContent = event.data.missing.length ?
-      `Offline files missing: ${event.data.missing.join(", ")}. Reopen online before travelling.` :
-      `Ready offline · ${event.data.count} required files verified. Now repeat the test in Airplane Mode.`;
+    if (navigator.serviceWorker.controller === controller) show("diagnostic-cache", data.version);
   };
-  navigator.serviceWorker.controller.postMessage("check-offline", [channel.port2]);
+  controller.postMessage("release-info", [channel.port2]);
+}
+navigator.serviceWorker?.addEventListener("controllerchange", renderCacheVersion);
+renderCacheVersion();
+$("offline").addEventListener("click", async () => {
+  show("offline-status", "Checking all required files…");
+  const registration = await installing;
+  if (!registration) return show("offline-status", "Offline preparation unavailable. Use HTTPS or localhost.");
+  const controller = navigator.serviceWorker.controller;
+  if (!controller) return show("offline-status", "Preparing offline files. Wait, reload online and retry.");
+  const channel = new MessageChannel();
+  const close = () => channel.port1.close();
+  const timer = setTimeout(() => {
+    close();
+    show("offline-status", "The offline check did not respond. Reload online and retry.");
+  }, 5000);
+  channel.port1.onmessage = ({data}) => {
+    clearTimeout(timer);
+    close();
+    const update = registration.waiting ? " An update is ready. Close all trial tabs and reopen to use it." : "";
+    show("offline-status", data.missing.length ? `Offline files missing: ${data.missing.join(", ")}.` :
+      `Ready offline · ${data.count} required files present. Reopen in Airplane Mode to confirm.${update}`);
+  };
+  controller.postMessage("check-offline", [channel.port2]);
 });

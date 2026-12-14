@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "Lyme Park GPS field trial",
-  "short_name": "Lyme GPS",
+  "name": "Geographical field trial",
+  "short_name": "Field trial",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

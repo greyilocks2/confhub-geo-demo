@@ -16,72 +16,135 @@
   <script type="module" src="field.js"></script>
 </head>
 <body>
-  <a class="skip" href="#gps">Skip to GPS controls</a>
-  <header><div class="shell"><p class="kicker">CHESHIRE · FIELD EXPERIMENT</p><h1>Lyme Park</h1><p>Compare your GPS fix with three offline maps.</p></div></header>
+  <a class="skip" href="#map-title">Skip to map and replay</a>
+  <header>
+    <div class="shell page-heading">
+      <h1>Geographical field trial</h1>
+      <p class="app-release">App <strong id="app-version">v5</strong></p>
+    </div>
+  </header>
   <main class="shell">
-    <section class="card diagnostics" id="gps" aria-labelledby="gps-title">
-      <div class="section-head"><h2 id="gps-title">GPS diagnostics</h2><p class="badge" id="gps-status" role="status">GPS stopped</p></div>
+    <section class="card mapping" aria-labelledby="map-title">
+      <div class="section-head map-head">
+        <h2 id="map-title" tabindex="-1">Map</h2>
+        <label>Map view
+          <select id="mode">
+          </select>
+        </label>
+        <button id="fit">Fit map area</button>
+        <label class="check"><input id="follow" type="checkbox" checked> Follow Me</label>
+      </div>
+      <div class="map-status">
+        <p><strong id="position-source">Live GPS</strong> · <span id="coverage">No position</span></p>
+        <p id="map-note" role="status"></p>
+        <p id="recording-indicator" class="badge" hidden></p>
+      </div>
+      <div id="map" role="region" aria-label="Interactive map"></div>
+      <img id="unplaced-map" hidden alt="">
+      <section id="replay-controls" aria-label="GPX replay controls" hidden>
+        <div class="replay-timeline">
+          <label for="track-bar">Replay position</label>
+          <input id="track-bar" type="range" min="0" max="0" value="0" step="1">
+          <p><span class="elapsed-label">Elapsed / total</span> <strong id="track-progress">—</strong></p>
+        </div>
+        <div class="actions replay-actions">
+          <button id="play" class="primary">Play</button><button id="step">Single step</button>
+          <button id="track-start">Beginning</button>
+          <button id="track-back" aria-label="Back 60 seconds">−60 s</button>
+          <button id="track-forward" aria-label="Forward 60 seconds">+60 s</button>
+          <button id="track-end">End</button>
+          <label>Speed <select id="speed"><option value="0.5">½×</option><option value="1" selected>1×</option><option value="5">5×</option><option value="20">20×</option><option value="60">60×</option></select></label>
+          <button id="close-track">Close track</button>
+        </div>
+      </section>
+      <details id="replay-file" open>
+        <summary>Load a GPX track</summary>
+        <label for="gpx-file">Local GPX track</label>
+        <input id="gpx-file" type="file" accept=".gpx,application/gpx+xml">
+      </details>
+      <p id="replay-status" role="status"></p>
+      <p id="map-source"></p>
+    </section>
+
+    <details class="card" id="map-diagnostics">
+      <summary>Position and replay diagnostics</summary>
+      <dl>
+        <div><dt>Active map ID</dt><dd id="diagnostic-map">—</dd></div>
+        <div><dt>Position (latitude, longitude)</dt><dd id="diagnostic-position">—</dd></div>
+        <div><dt>Coverage bounds (south, west, north, east)</dt><dd id="diagnostic-bounds">—</dd></div>
+        <div><dt>Marker</dt><dd id="diagnostic-marker">No geographical position</dd></div>
+        <div><dt>Controlling cache release</dt><dd id="diagnostic-cache">Checking…</dd></div>
+      </dl>
+      <dl class="readings" id="replay-readings" hidden>
+        <div><dt>Recorded sample time (UTC)</dt><dd id="track-time">—</dd></div>
+        <div><dt>Recorded accuracy</dt><dd id="track-accuracy">—</dd></div>
+        <div><dt>Sample</dt><dd id="track-sample">—</dd></div>
+      </dl>
+    </details>
+
+    <details class="card" id="gps">
+      <summary>Live GPS and recording</summary>
+      <p class="badge" id="gps-status" role="status">GPS stopped</p>
       <div class="actions">
-        <button id="start" class="primary">Start GPS</button><button id="stop" disabled>Stop GPS</button>
-        <label class="check"><input id="follow" type="checkbox" checked> Follow my position</label>
-        <label class="check"><input id="record" type="checkbox"> Record samples</label>
+        <button id="gps-toggle" class="primary" type="button" aria-pressed="false">GPS acquisition</button>
+        <label class="check"><input id="record" type="checkbox"> Record Track</label>
       </div>
       <dl class="readings">
         <div><dt>Latitude</dt><dd id="lat">—</dd></div><div><dt>Longitude</dt><dd id="lon">—</dd></div>
         <div><dt>Reported accuracy</dt><dd id="accuracy">—</dd></div><div><dt>Reading age</dt><dd id="age">—</dd></div>
+        <div><dt>Recording</dt><dd id="recording">Off</dd></div>
+        <div><dt>Saved samples</dt><dd id="samples">0</dd></div>
+        <div><dt>Recording duration</dt><dd id="duration">0:00</dd></div>
       </dl>
-      <p id="gps-note">GPS starts only when you ask. Readings stay in this browser.</p>
-    </section>
-
-    <section class="card mapping" aria-labelledby="map-title">
-      <div class="section-head map-head">
-        <h2 id="map-title">Map</h2>
-        <label>Map view
-          <select id="mode">
-            <option value="geo">Geographical map</option>
-            <option value="overview">Estate image · north up</option>
-            <option value="detail">Hall and gardens image · rotated</option>
-          </select>
-        </label>
-        <button id="fit">Fit map area</button>
-      </div>
-      <p id="map-note">Selected OpenStreetMap features. Follow on-site signage.</p>
-      <div id="map" role="region" aria-label="Interactive map of Lyme Park"></div>
-    </section>
+      <p>Recording uses fresh live GPS fixes. Replay stays separate.</p>
+    </details>
 
     <details class="card" id="calibration">
       <summary>Image calibration and validation</summary>
       <p id="calibration-help">Choose an image map first. Use two well-separated features for calibration, then a third feature as an independent check. Tap “Pick on map” to fill image pixels, and enter known coordinates or capture a fresh GPS fix at that feature.</p>
-      <form id="calibration-form" hidden>
+      <form id="calibration-form" novalidate hidden>
         <div id="control-fields"></div>
-        <div class="actions"><button type="submit" class="primary">Apply and validate</button><button type="button" id="reset-calibration">Restore bundled points</button></div>
+        <div class="actions"><button type="submit" class="primary">Save calibration</button><button type="button" id="add-check">Add validation point</button><button type="button" id="reset-calibration">Restore bundled points</button></div>
       </form>
       <p id="calibration-result" role="status"></p>
     </details>
 
-    <div class="lower-grid">
-      <section class="card" aria-labelledby="records-title">
-        <h2 id="records-title">Field notes and samples</h2>
-        <form id="landmark">
-          <label>Landmark name <input id="landmark-name" required maxlength="80" placeholder="e.g. Hall entrance"></label>
-          <div class="coordinate-fields">
-            <label>Latitude <input id="landmark-lat" required type="number" inputmode="decimal" step="any" min="-90" max="90"></label>
-            <label>Longitude <input id="landmark-lon" required type="number" inputmode="decimal" step="any" min="-180" max="180"></label>
-          </div>
-          <div class="actions"><button type="button" id="landmark-fix">Use latest fix</button><button>Save landmark</button></div>
-        </form>
-        <p id="record-info"></p>
-        <div class="actions"><button id="export" class="primary">Export CSV</button><button id="clear-records">Clear local records</button></div>
-        <p id="record-status" role="status"></p>
-      </section>
-      <section class="card" aria-labelledby="offline-title">
-        <h2 id="offline-title">Before you leave</h2>
-        <button id="offline">Check offline readiness</button>
-        <p id="offline-status" role="status">Run the check while online.</p>
-        <p>When ready, turn on Airplane Mode and reopen this same address. Switch through all three maps. Then test GPS outdoors with your usual location permissions.</p>
-      </section>
-    </div>
+    <details class="card" id="records">
+      <summary>Field notes and saved samples</summary>
+      <form id="landmark">
+        <label>Landmark name <input id="landmark-name" required maxlength="80" placeholder="e.g. Hall entrance"></label>
+        <div class="coordinate-fields">
+          <label>Latitude <input id="landmark-lat" required type="number" inputmode="decimal" step="any" min="-90" max="90"></label>
+          <label>Longitude <input id="landmark-lon" required type="number" inputmode="decimal" step="any" min="-180" max="180"></label>
+        </div>
+        <div class="actions"><button type="button" id="landmark-fix">Use latest fix</button><button>Save landmark</button></div>
+      </form>
+      <p id="record-info"></p>
+      <div class="actions"><button id="export" class="primary">Export CSV with capture details</button><button id="export-legacy">Export Lyme Park CSV</button></div>
+      <p id="record-status" role="status"></p>
+    </details>
+    <details class="card" id="offline-options">
+      <summary>Offline readiness</summary>
+      <button id="offline">Check offline readiness</button>
+      <p id="offline-status" role="status">Run the check while online.</p>
+      <p>When ready, turn on Airplane Mode and reopen this same address. Switch through the configured maps. Then test GPS outdoors with your usual location permissions.</p>
+    </details>
+    <details class="card records-delete">
+      <summary>Delete saved field records</summary>
+      <p>Export a copy before deleting local GPS samples and landmarks.</p>
+      <button id="clear-records">Review deletion</button>
+      <p id="delete-status" role="status"></p>
+    </details>
+    <dialog id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-summary">
+      <h2 id="delete-title">Delete local field records?</h2>
+      <p id="delete-summary"></p>
+      <div class="actions">
+        <button id="cancel-delete" autofocus>Cancel</button>
+        <button id="export-before-delete">Export CSV</button>
+        <button id="confirm-delete" class="danger">Delete records</button>
+      </div>
+    </dialog>
   </main>
-  <footer class="shell">Trial maps · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> · <a href="map-credits.txt">Data and credits</a></footer>
+  <footer class="shell">Geographical field trial · <a href="map-credits.txt">Lyme Park map credits</a></footer>
 </body>
 </html>

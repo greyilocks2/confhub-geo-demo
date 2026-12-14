@@ -1,29 +1,25 @@
 const radians = Math.PI / 180;
-const origin = [53.3381, -2.0547];
-const metresPerRadian = 6378137 * Math.cos(origin[0] * radians);
+const earthRadius = 6378137;
 const mercator = lat => Math.asinh(Math.tan(lat * radians));
 
-export function project(lat, lon) {
-  return [
-    metresPerRadian * (lon - origin[1]) * radians,
-    metresPerRadian * (mercator(lat) - mercator(origin[0])),
-  ];
+export function distance(a, b) {
+  const dLat = (b.lat - a.lat) * radians;
+  const dLon = (b.lon - a.lon) * radians;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * radians) *
+    Math.cos(b.lat * radians) * Math.sin(dLon / 2) ** 2;
+  return 2 * earthRadius * Math.asin(Math.sqrt(Math.min(1, h)));
 }
 
-export function unproject(east, north) {
-  return [
-    Math.atan(Math.sinh(north / metresPerRadian + mercator(origin[0]))) / radians,
-    origin[1] + east / metresPerRadian / radians,
+export function calibrate(first, second, referenceLatitude = first.lat) {
+  const factor = earthRadius * Math.cos(referenceLatitude * radians);
+  const northOrigin = mercator(first.lat);
+  const project = (lat, lon) => [
+    factor * (lon - first.lon) * radians,
+    factor * (mercator(lat) - northOrigin),
   ];
-}
-
-export function calibrate(first, second) {
-  const [east, north] = project(first.lat, first.lon);
-  const [nextEast, nextNorth] = project(second.lat, second.lon);
+  const [de, dn] = project(second.lat, second.lon);
   const dx = second.x - first.x;
   const dy = first.y - second.y;
-  const de = nextEast - east;
-  const dn = nextNorth - north;
   const baseline = Math.hypot(dx, dy);
   if (!(baseline >= 10 && Math.hypot(de, dn) >= 15)) {
     throw new Error("Choose controls at least 10 pixels and 15 metres apart.");
@@ -38,21 +34,34 @@ export function calibrate(first, second) {
     toGeo(x, y) {
       const offsetX = x - first.x;
       const offsetY = first.y - y;
-      return unproject(east + a * offsetX - b * offsetY, north + b * offsetX + a * offsetY);
+      const east = a * offsetX - b * offsetY;
+      const north = b * offsetX + a * offsetY;
+      return [
+        Math.atan(Math.sinh(north / factor + northOrigin)) / radians,
+        first.lon + east / factor / radians,
+      ];
     },
     toPixel(lat, lon) {
-      const [e, n] = project(lat, lon);
-      const scaleSquared = scale ** 2;
+      const [east, north] = project(lat, lon);
       return [
-        first.x + (a * (e - east) + b * (n - north)) / scaleSquared,
-        first.y - (a * (n - north) - b * (e - east)) / scaleSquared,
+        first.x + (a * east + b * north) / scale ** 2,
+        first.y - (a * north - b * east) / scale ** 2,
       ];
     },
   };
 }
 
-export function residual(calibration, point) {
-  const [expectedEast, expectedNorth] = project(point.lat, point.lon);
-  const [actualEast, actualNorth] = project(...calibration.toGeo(point.x, point.y));
-  return Math.hypot(actualEast - expectedEast, actualNorth - expectedNorth);
+export function residual(transform, point) {
+  const [lat, lon] = transform.toGeo(point.x, point.y);
+  return distance(point, { lat, lon });
+}
+
+export function coverage(map, transform, { lat, lon }) {
+  if (map.kind === "image") {
+    if (!transform) return null;
+    const [x, y] = transform.toPixel(lat, lon);
+    return x >= -1e-7 && x <= map.width + 1e-7 && y >= -1e-7 && y <= map.height + 1e-7;
+  }
+  const [south, west, north, east] = map.bounds;
+  return lat >= south && lat <= north && lon >= west && lon <= east;
 }
